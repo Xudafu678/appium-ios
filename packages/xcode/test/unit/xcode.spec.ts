@@ -70,6 +70,13 @@ describe('xcode', function () {
       assert.deepEqual(exec.mock.calls[0].arguments, ['xcode-select', ['--print-path'], {timeout: 5000}]);
     });
 
+    it('should strip trailing slashes before newline from xcode-select output', async function () {
+      const developerRoot = await createXcodeApp('Xcode.app', {CFBundleIdentifier: 'com.apple.dt.Xcode'});
+      mockExecOutput({'xcode-select': `${developerRoot}/\n`});
+
+      assert.equal(await xcode.getPathFromXcodeSelect(5000), developerRoot);
+    });
+
     it('should propose installed Xcode apps if Command Line Tools are selected', async function () {
       const xcodeApp = path.dirname(path.dirname(await createXcodeApp('Xcode.app', {})));
       const xcodeBetaApp = path.dirname(path.dirname(await createXcodeApp('Xcode-beta.app', {})));
@@ -214,6 +221,15 @@ describe('xcode', function () {
       assert.equal(version.versionString, '15.0.1');
       assert.equal(version.patch, 1);
     });
+
+    it('should throw a clear error when CFBundleShortVersionString cannot be parsed', async function () {
+      const {getVersion} = await importFreshXcode();
+      process.env.DEVELOPER_DIR = await createXcodeApp('Xcode.app', {
+        CFBundleIdentifier: 'com.apple.dt.Xcode',
+      });
+
+      await assert.rejects(getVersion(false, 1), /Cannot parse Xcode version/);
+    });
   });
 
   describe('getClangVersion', function () {
@@ -261,9 +277,10 @@ describe('xcode', function () {
     });
 
     it('should reject a non-numeric iOS SDK version', async function () {
-      mockExecOutput({xcrun: 'unknown\n'});
-
-      await assert.rejects(xcode.getMaxIOSSDKWithoutRetry(), /non-numeric iOS SDK version/);
+      for (const output of ['unknown\n', '1a2\n', '123\n', '18.2foo\n']) {
+        mockExecOutput({xcrun: output});
+        await assert.rejects(xcode.getMaxIOSSDKWithoutRetry(), /non-numeric iOS SDK version/);
+      }
     });
 
     it('should return the trimmed tvOS simulator SDK version', async function () {
@@ -278,9 +295,10 @@ describe('xcode', function () {
     });
 
     it('should reject a non-numeric tvOS SDK version', async function () {
-      mockExecOutput({xcrun: 'unknown\n'});
-
-      await assert.rejects(xcode.getMaxTVOSSDKWithoutRetry(), /non-numeric tvOS SDK version/);
+      for (const output of ['unknown\n', '18.2foo\n']) {
+        mockExecOutput({xcrun: output});
+        await assert.rejects(xcode.getMaxTVOSSDKWithoutRetry(), /non-numeric tvOS SDK version/);
+      }
     });
 
     it('should retry a failed iOS xcrun call', async function () {

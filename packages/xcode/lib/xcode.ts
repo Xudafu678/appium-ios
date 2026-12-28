@@ -46,7 +46,7 @@ export async function getPathFromXcodeSelect(timeout: number = XCRUN_TIMEOUT): P
     throw new Error(msg, {cause: e});
   }
   // trim and remove trailing slash
-  const developerRoot = String(stdout).replace(/\/$/, '').trim();
+  const developerRoot = String(stdout).trim().replace(/\/+$/, '');
   if (!developerRoot) {
     const msg = await generateErrorMessage(`'xcode-select -p' returned an empty string`);
     throw new Error(msg);
@@ -112,7 +112,10 @@ export async function getVersion(
   retries: number = DEFAULT_NUMBER_OF_RETRIES,
   timeout: number = XCRUN_TIMEOUT,
 ): Promise<string | XcodeVersion> {
-  const version = (await getVersionMemoized(retries, timeout)) as semver.SemVer;
+  const version = await getVersionMemoized(retries, timeout);
+  if (!version) {
+    throw new Error('Cannot determine Xcode version');
+  }
   // xcode version strings are not exactly semver string: patch versions of 0
   // are removed (e.g., '10.0.0' => '10.0')
   const versionString = version.patch > 0 ? version.version : `${version.major}.${version.minor}`;
@@ -167,8 +170,7 @@ export async function getMaxIOSSDKWithoutRetry(timeout: number = XCRUN_TIMEOUT):
   const args = ['--sdk', 'iphonesimulator', '--show-sdk-version'];
   const {stdout} = await runXcrunCommand(args, timeout);
   const sdkVersion = stdout.trim();
-  const match = /\d.\d/.exec(stdout);
-  if (!match) {
+  if (!/^\d+\.\d+(?:\.\d+)?$/.test(sdkVersion)) {
     throw new Error(`xcrun returned a non-numeric iOS SDK version: '${sdkVersion}'`);
   }
   return sdkVersion;
@@ -200,7 +202,7 @@ export async function getMaxTVOSSDKWithoutRetry(timeout: number = XCRUN_TIMEOUT)
   const args = ['--sdk', 'appletvsimulator', '--show-sdk-version'];
   const {stdout} = await runXcrunCommand(args, timeout);
   const sdkVersion = stdout.trim();
-  if (isNaN(parseFloat(sdkVersion))) {
+  if (!/^\d+(?:\.\d+)*$/.test(sdkVersion)) {
     throw new Error(`xcrun returned a non-numeric tvOS SDK version: '${sdkVersion}'`);
   }
   return sdkVersion;
@@ -230,11 +232,15 @@ export const getMaxTVOSSDK = util.memoize(async function getMaxTVOSSDK(
  * @returns Xcode version
  * @throws {Error} If there was a failure while retrieving the version
  */
-async function getVersionWithoutRetry(timeout: number = XCRUN_TIMEOUT): Promise<semver.SemVer | null> {
+async function getVersionWithoutRetry(timeout: number = XCRUN_TIMEOUT): Promise<semver.SemVer> {
   const developerPath = await getPath(timeout);
   // we want to read the CFBundleShortVersionString from Xcode's plist.
   const {CFBundleShortVersionString} = await readXcodePlist(developerPath);
-  return semver.coerce(CFBundleShortVersionString);
+  const version = semver.coerce(CFBundleShortVersionString);
+  if (!version) {
+    throw new Error(`Cannot parse Xcode version from '${CFBundleShortVersionString}'`);
+  }
+  return version;
 }
 
 /**
