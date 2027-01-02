@@ -205,7 +205,10 @@ function buildPointerTickState(
   // it (as this function used to) makes every state a silent no-op: no touch/mouse event at all,
   // no error either. Every branch below must set it alongside `pressedButton`/`location`.
   if (action?.type === 'pointerUp') {
-    running.delete(sourceId);
+    state.pressedButton = undefined;
+    if (!state.location) {
+      running.delete(sourceId);
+    }
     return {sourceId, mouseInteraction: 'Up'};
   }
   let mouseInteraction: 'Down' | 'Move' | undefined;
@@ -242,6 +245,7 @@ function buildPointerTickState(
     duration = action.duration;
   }
   if (!state.location && !state.pressedButton) {
+    running.delete(sourceId);
     return duration === undefined ? null : {sourceId, duration};
   }
   const result: StringRecord = {sourceId};

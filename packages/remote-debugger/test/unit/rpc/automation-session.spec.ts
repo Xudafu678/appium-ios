@@ -1034,6 +1034,75 @@ describe('AutomationSession', function () {
       const {steps} = rpcClient.send.firstCall.args[1];
       assert.deepStrictEqual(steps, [{states: []}]);
     });
+
+    it('should retain pointer location across pointerUp for double-tap sequences', async function () {
+      await automationSession.performW3CActions([
+        {
+          type: 'pointer',
+          id: 'p1',
+          actions: [
+            {type: 'pointerMove', x: 100, y: 200, origin: 'viewport'},
+            {type: 'pointerDown', button: 0},
+            {type: 'pointerUp', button: 0},
+            {type: 'pointerDown', button: 0},
+            {type: 'pointerUp', button: 0},
+          ],
+        },
+      ]);
+
+      const {steps} = rpcClient.send.firstCall.args[1];
+      assert.deepStrictEqual(steps[3], {
+        states: [
+          {
+            sourceId: 'p1',
+            location: {x: 100, y: 200},
+            origin: 'Viewport',
+            pressedButton: 'Left',
+            mouseInteraction: 'Down',
+          },
+        ],
+      });
+    });
+
+    it('should retain pointer location across pointerUp for subsequent pointer-origin moves', async function () {
+      await automationSession.performW3CActions([
+        {
+          type: 'pointer',
+          id: 'p1',
+          actions: [
+            {type: 'pointerMove', x: 100, y: 200, origin: 'viewport'},
+            {type: 'pointerDown', button: 0},
+            {type: 'pointerUp', button: 0},
+            {type: 'pointerMove', x: 10, y: 20, origin: 'pointer'},
+          ],
+        },
+      ]);
+      const firstCallSteps = rpcClient.send.firstCall.args[1].steps;
+      assert.deepStrictEqual(firstCallSteps[3].states[0].location, {x: 110, y: 220});
+
+      rpcClient.send.resetHistory();
+      await automationSession.performW3CActions([
+        {
+          type: 'pointer',
+          id: 'p1',
+          actions: [{type: 'pointerMove', x: 5, y: -10, origin: 'pointer'}],
+        },
+      ]);
+      const secondCallSteps = rpcClient.send.firstCall.args[1].steps;
+      assert.deepStrictEqual(secondCallSteps[0].states[0].location, {x: 115, y: 210});
+
+      await automationSession.releaseActions();
+      rpcClient.send.resetHistory();
+      await automationSession.performW3CActions([
+        {
+          type: 'pointer',
+          id: 'p1',
+          actions: [{type: 'pointerMove', x: 7, y: 9, origin: 'pointer'}],
+        },
+      ]);
+      const afterReleaseSteps = rpcClient.send.firstCall.args[1].steps;
+      assert.deepStrictEqual(afterReleaseSteps[0].states[0].location, {x: 7, y: 9});
+    });
   });
 
   describe('script execution', function () {
